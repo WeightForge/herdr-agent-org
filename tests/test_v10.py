@@ -65,7 +65,7 @@ class WarningsTest(TaskMixin, Fixture):
         for i in range(limit + 1):
             self.task(f"t{i}", worker="backend-worker", paths=f"p{i}")
         out = io.StringIO()
-        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), patch("agentorg.cli.role_labels", return_value={}), \
+        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), patch("agentorg.cli.owner_labels", return_value={}), \
              contextlib.redirect_stdout(out):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="status", stale_minutes=20))
         data = json.loads(out.getvalue())
@@ -73,7 +73,7 @@ class WarningsTest(TaskMixin, Fixture):
         self.assertIsNone(data["watcher_last_wake"])
         err, sent = io.StringIO(), []
         ns = SimpleNamespace(path=str(self.project), op="send", role="backend-worker", message="path .ai/tasks/t0/packet.md", wait=False)
-        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value={"name": "x"}), patch("agentorg.cli.role_labels", return_value={}), \
+        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value={"name": "x"}), patch("agentorg.cli.owner_labels", return_value={}), \
              patch("agentorg.cli.run_process", side_effect=lambda a, **k: sent.append(a) or SimpleNamespace(returncode=0, stdout="ok", stderr="")), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             cli.team_cmd(ns)
@@ -222,7 +222,7 @@ class RegistryTest(Fixture):
         self.init()
         self.make_profiles()
         self.assertEqual(config.known_projects(), [])
-        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), patch("agentorg.cli.role_labels", return_value={}), \
+        with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), patch("agentorg.cli.owner_labels", return_value={}), \
              contextlib.redirect_stdout(io.StringIO()):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="status", stale_minutes=20))
         self.assertEqual(config.known_projects(), [str(self.project.resolve())])
@@ -246,5 +246,5 @@ if __name__ == "__main__":
 class RunProcessEncodingTest(unittest.TestCase):
     def test_utf8_output_decodes_on_windows(self):
         # live: team watch crashed decoding hc's UTF-8 status text with cp1252
-        out = runtime.run_process([sys.executable, "-c", "import sys; sys.stdout.buffer.write('\u2726 \u00e9 \u0e01'.encode('utf-8'))"])
-        self.assertEqual(out.stdout, "✦ é ก")
+        out = runtime.run_process([sys.executable, "-c", "import sys; sys.stdout.buffer.write('\u2726 \u00e9 \u0416'.encode('utf-8'))"])
+        self.assertEqual(out.stdout, "✦ é Ж")

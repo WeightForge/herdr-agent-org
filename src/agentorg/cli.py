@@ -12,10 +12,10 @@ from pathlib import Path
 
 from . import __version__
 from .config import (OrgError, load_profiles, save_profiles, profiles_path, validate_id,
-                     load_project, validate_project, known_projects, register_project, write_json, read_json, check_safe_text, validate_skills, template_document, resolve_role, project_file)
+                     load_project, validate_project, known_projects, register_project, set_trusted, write_json, read_json, check_safe_text, validate_skills, template_document, resolve_role, project_file)
 from .skills import discover_skills
-from .runtime import (blocked_info, redact_record, start_team, launch_agent_process, terminal_name, role_labels, hc_ready,
-                      existing_terminal, run_process, validate_binaries, which, stop_team, inbox_pending,
+from .runtime import (blocked_info, redact_record, start_team, launch_agent_process, terminal_name, hc_ready,
+                      existing_terminal, owner_labels, read_runtime, update_runtime, config_changed, run_process, validate_binaries, which, stop_team, inbox_pending,
                       install_protocol, task_states, team_warnings, cleanup_report, _active, pending_owner_decisions, watch_once, STALE_MINUTES,
                       resume_team, register_pm, resume_pm_process, discover_sessions)
 
@@ -117,6 +117,10 @@ def add_parser() -> argparse.ArgumentParser:
     q.add_argument("--provider", choices=("claude", "codex", "antigravity"), help="Only when it cannot be detected from the environment")
     q.add_argument("--model", help="Your own model, so resume reopens you on it (else the provider default)")
     q.add_argument("--effort", help="Your own reasoning effort, for the same reason")
+
+    q = sub.add_parser("trust", help="Allow autonomy: full from this project's TEAM.json on this machine (a cloned repo is not trusted)")
+    q.add_argument("--path", default=".")
+    q.add_argument("--revoke", action="store_true")
 
     q = sub.add_parser("doctor", help="Check local availability (no provider API calls)")
     q.add_argument("--path", default=".")
@@ -461,9 +465,9 @@ def team_cmd(ns):
     if ns.op == "send":
         role = resolve_role(doc, ns.role)
         name = terminal_name(root, role["id"])
-        if existing_terminal(name, role_labels(root, role)) is None:
+        if existing_terminal(name, owner_labels(root, role)) is None:
             raise OrgError(f"Role {role['id']} has no visible live terminal. Run team up --apply first.")
-        busy = [t["id"] for t in task_states(root, full=True) if _active(t) and t["worker"] == role["id"] and t["id"] not in ns.message]
+        busy = [t["id"] for t in task_states(root, full=True) if _active(t) and t["worker"] == role["id"] and f"/tasks/{t['id']}/" not in ns.message.replace("\\", "/")]
         if busy:
             print(f"WARNING: {role['id']} already has active task(s) {', '.join(busy)}; sending anyway.", file=sys.stderr)
         command = ["hc", "send"] + (["--wait"] if ns.wait else []) + [name, ns.message]
@@ -478,21 +482,23 @@ def team_cmd(ns):
             continue
         name = terminal_name(root, role["id"])
         try:
-            active = existing_terminal(name, role_labels(root, role))
+            active = existing_terminal(name, owner_labels(root, role))
             status.append({"role": role["id"], "terminal": name, "live": active is not None,
                            "details": redact_record(active) if active is not None else None})
+            if active is not None and config_changed(root, role, active):
+                status[-1]["config_changed"] = True  # team down --apply, then team up --apply relaunches it with the new config
             if blocked_info(role["id"], name, active):
                 blocked.append(blocked_info(role["id"], name, active))
         except OrgError as exc:
             status.append({"role": role["id"], "terminal": name, "live": False, "details": None, "error": str(exc)})
     if ns.op == "reconcile":
-        runtime = read_json(root / ".ai" / "RUNTIME.json", default={"schema_version": 2, "terminals": {}})
-        for s in status:
-            runtime.setdefault("terminals", {}).setdefault(s["role"], {}).update({"name": s["terminal"], "live": s["live"]})
-        discover_sessions(runtime)
-        write_json(root / ".ai" / "RUNTIME.json", runtime)
+        def merge(runtime):
+            for s in status:
+                runtime.setdefault("terminals", {}).setdefault(s["role"], {}).update({"name": s["terminal"], "live": s["live"]})
+            discover_sessions(runtime)
+        update_runtime(root, merge)
     tasks = task_states(root, getattr(ns, "stale_minutes", STALE_MINUTES), full=True)
-    wake = read_json(root / ".ai" / "RUNTIME.json", default={}).get("watch_last_wake")
+    wake = read_runtime(root).get("watch_last_wake")
     print(json.dumps({"project": doc["project_id"], "inbox_pending": inbox_pending(root), "blocked": blocked, "warnings": team_warnings(doc, tasks),
                       "watcher_last_wake": wake, "owner_decisions": pending_owner_decisions(root), "tasks": [{k: v for k, v in t.items() if k not in ("worker", "paths")} for t in tasks], "status": status}, indent=2))
 
@@ -531,6 +537,12 @@ def main(argv=None):
             resume_cmd(ns)
         elif ns.command == "pm":
             print(json.dumps(register_pm(rootpath(ns.path), ns.provider, ns.model, ns.effort), indent=2))
+        elif ns.command == "trust":
+            root = rootpath(ns.path)
+            load_project(root)
+            set_trusted(root, not ns.revoke)
+            print(f"{'No longer trusted' if ns.revoke else 'Trusted'}: {root.resolve()}. "
+                  + ("autonomy: full now starts supervised here." if ns.revoke else "autonomy: full in .ai/TEAM.json now applies on this machine."))
         elif ns.command == "doctor":
             doctor(ns)
         elif ns.command == "install":

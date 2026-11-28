@@ -27,6 +27,8 @@ class TempOrgTest(unittest.TestCase):
             cli.main(["init", "--path", str(self.project), "--name", "demo", "--template", template])
         f = self.project / ".ai" / "TEAM.json"  # most tests cover the pre-0.8 supervised behavior
         f.write_text(f.read_text(encoding="utf-8").replace('"autonomy": "full"', f'"autonomy": "{autonomy}"'), encoding="utf-8", newline=chr(10))
+        if autonomy == "full":
+            config.set_trusted(self.project)  # the owner's `agentorg trust`
 
     def make_profiles(self):
         for alias, provider in (("reviewer", "claude"), ("implementer", "claude"), ("designer", "claude"), ("frontend", "codex")):
@@ -295,7 +297,7 @@ class TempOrgTest(unittest.TestCase):
 
         out = io.StringIO()
         with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", side_effect=fake_existing), \
-             patch("agentorg.cli.role_labels", return_value={}), contextlib.redirect_stdout(out):
+             patch("agentorg.cli.owner_labels", return_value={}), contextlib.redirect_stdout(out):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="reconcile"))
         rows = {r["role"]: r for r in json.loads(out.getvalue())["status"]}
         self.assertEqual(len(rows), 4)

@@ -125,7 +125,7 @@ pip install herdr-agent-org
 agentorg install --target both        # skills for Claude Code and Codex (also: claude | codex | antigravity | all)
 ```
 
-Without a pip install, prefix any command with `uvx --from git+https://github.com/WeightForge/herdr-agent-org@v1.1.0 agentorg`.
+Without a pip install, prefix any command with `uvx --from git+https://github.com/WeightForge/herdr-agent-org@v1.2.0 agentorg`.
 
 Profiles are local aliases: an executable, an optional config directory (`--config-dir`, e.g. a separate `CLAUDE_CONFIG_DIR`) and a public model/effort. No key is stored. The CLI must already be installed and logged in.
 
@@ -172,14 +172,14 @@ On Windows PowerShell the same commands work; use `py -m pip` if `pip` is not on
 
 ### Full autonomy
 
-New projects have `"autonomy": "full"` in `.ai/TEAM.json` (a project without the field stays `supervised`). Start the team, go to sleep, and the work finishes:
+New projects have `"autonomy": "full"` in `.ai/TEAM.json` (a project without the field stays `supervised`). Because `TEAM.json` is committed, `full` applies only after you run `agentorg trust` in that project on that machine (the bootstrap skill does it after your yes); a cloned repo's agents start `supervised` with a warning. Start the team, go to sleep, and the work finishes:
 
 - Agents launch without permission prompts (`--dangerously-skip-permissions` for Claude and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex). That is not a sandbox; see [`SECURITY.md`](https://github.com/WeightForge/herdr-agent-org/blob/main/SECURITY.md).
 - Inside the project and its worktrees they edit, test, commit, push team branches and open PRs. The PM and reviewers can answer a teammate's trust prompt with `hc keys`.
 - Decisions that need you go to `QUESTION.md` (options and a recommended answer) while the rest of the team keeps working. Hard lines always wait for you: anything outside the project or on the system, force-push to the default branch, spending money, sending secrets off the machine, and merge, release or deploy.
 - `agentorg team watch --loop` wakes the PM when tasks go stale or every role is idle with open tasks, when a new `.ai/inbox` escalation appears, and when you answer in `QUESTION.md` (fill in the `Answer:` line the PM leaves under each question; the PM changes it to `Answered:` once handled). Each event wakes once, even across watcher restarts. `team status` flags stale tasks and lists `warnings`; `max_parallel_workers` is warned about, not hard-capped.
 
-Set `"autonomy": "supervised"` in `.ai/TEAM.json` for the earlier behavior: you approve every prompt.
+Set `"autonomy": "supervised"` in `.ai/TEAM.json`, or run `agentorg trust --revoke`, for the earlier behavior: you approve every prompt.
 
 ## After a restart: agentorg resume
 

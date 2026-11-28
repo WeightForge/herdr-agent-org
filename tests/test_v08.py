@@ -32,7 +32,7 @@ class AutonomyTest(Fixture):
         with self.assertRaisesRegex(config.OrgError, "autonomy"):
             config.load_project(self.project)
         self.set_autonomy(None)
-        self.assertEqual(config.autonomy(config.load_project(self.project)), "supervised")
+        self.assertEqual(config.autonomy(config.load_project(self.project), self.project), "supervised")
 
     def test_launch_argv_for_all_providers_in_both_modes(self):
         flags = {"claude": "--dangerously-skip-permissions", "antigravity": "--dangerously-skip-permissions",
