@@ -1,4 +1,4 @@
-"""v1.3.0 harness adapters: one table per CLI, plus OpenCode, GitHub Copilot CLI, Cursor CLI and a generic provider."""
+"""v1.3.0 harness adapters: one table per CLI, plus OpenCode, GitHub Copilot CLI and a generic provider."""
 import contextlib
 import io
 import json
@@ -36,19 +36,6 @@ class AdapterTableTest(Fixture):
         self.assertEqual(providers.resume_argv("copilot", "copilot", [], "last"), ["copilot", "--continue"])
         self.assertEqual(providers.launch_argv("generic", "mytool", f("generic", True, "m", "e"), "P", "S"), ["mytool", "P"])
         self.assertFalse(providers.can_resume("generic"))
-
-    def test_cursor_opens_the_chat_it_created(self):
-        f = providers.flags
-        self.assertEqual(providers.launch_argv("cursor", "agent", f("cursor", True, "m", "high"), "P", "C1"),
-                         ["agent", "--trust", "--force", "--model", "m", "--resume", "C1", "P"])
-        self.assertEqual(providers.launch_argv("cursor", "agent", [], "P"), ["agent", "P"])
-        ok = SimpleNamespace(returncode=0, stdout="f990a001-520e-48ef-b34b-5aefa782a635" + chr(10), stderr="")
-        profile = {"provider": "cursor", "command": "agent"}
-        with patch("agentorg.runtime.run_process", return_value=ok) as run:
-            self.assertEqual(runtime.create_session(profile), "f990a001-520e-48ef-b34b-5aefa782a635")
-        self.assertEqual(run.call_args[0][0][1:], ["create-chat"])
-        with patch("agentorg.runtime.run_process", return_value=SimpleNamespace(returncode=0, stdout="Not logged in; run agent login", stderr="")):
-            self.assertIsNone(runtime.create_session(profile))
 
     def test_copilot_account_dir_drops_overriding_tokens(self):
         env = providers.account_env("copilot", {"GH_TOKEN": "x", "GITHUB_TOKEN": "y", "PATH": "p"}, "/acct")
@@ -128,3 +115,4 @@ class SkillsTest(Fixture):
         self.assertEqual(names("copilot"), ["cop", "shared"])
         self.assertEqual(names("opencode"), ["oc", "shared"])
         self.assertEqual(skills.discover_skills("generic", home=home), [])
+

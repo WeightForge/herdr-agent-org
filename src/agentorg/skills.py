@@ -130,7 +130,7 @@ def discover_skills(provider: str, config_dir=None, home=None) -> list:
         found = _skills_in(base / "skills", "user")
         for plugin in sorted(p for p in (base / "plugins").glob("*") if p.is_dir()):
             found += _skills_in(plugin / "skills", plugin.name)
-    elif provider in ("opencode", "copilot", "cursor"):
+    elif provider in ("opencode", "copilot"):
         a = ADAPTERS[provider]
         base = cfg or home / (a.get("home") or ".")
         found = []

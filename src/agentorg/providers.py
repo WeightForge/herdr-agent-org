@@ -8,7 +8,6 @@ Keys (None or missing = the CLI has no such feature):
   flags        always passed; full: flags for full autonomy; model / effort / native_profile: argv with {v} for the value
   prompt       flags before the launch prompt ([] = positional)
   new_session  flag that sets the id of a new conversation (agentorg picks a uuid, so no discovery is needed)
-  create_session  subcommand that prints a new conversation id; the launch then opens it with `resume`
   resume_sub   subcommand that comes first on a resume; resume: argv to reopen id {id}; resume_last: reopen the cwd's latest
   trust        (text of its folder-trust prompt, keys that accept it, text of its ready composer)
   pm_env       variables that show agentorg runs inside this CLI; pm_session_env holds the conversation id
@@ -64,14 +63,8 @@ ADAPTERS = {
         "secret_env": ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"),
         "flags": ["--no-auto-update"], "full": ["--yolo"], "model": ["--model", "{v}"], "effort": ["--reasoning-effort", "{v}"],
         "prompt": ["-i"], "new_session": "--session-id", "resume": ["--resume", "{id}"], "resume_last": ["--continue"],
+        "trust": ("Do you trust the files in this folder?", ["enter"], "? help"),  # 1. Yes is preselected (live)
         "skills": ("@/skills", "~/.agents/skills"),
-    },
-    "cursor": {
-        # Cursor CLI 2026.11 --help. Not verified live yet (needs a Cursor login). --trust skips its workspace-trust prompt.
-        # `agent create-chat` prints a new chat id offline, so the role's id is known before launch, like --session-id.
-        "command": "agent", "flags": ["--trust"], "full": ["--force"], "model": ["--model", "{v}"],
-        "prompt": [], "create_session": ["create-chat"], "resume": ["--resume", "{id}"], "resume_last": ["--continue"],
-        "skills": ("~/.cursor/skills", "~/.agents/skills"),
     },
     # Any other CLI: agentorg runs `COMMAND PROMPT` and nothing else (no autonomy, model, resume or trust handling).
     # Wrap a CLI that takes its prompt differently in a small script.
@@ -104,8 +97,6 @@ def flags(provider: str, full: bool, model=None, effort=None, native_profile=Non
 def launch_argv(provider: str, command: str, flag_list: list, prompt: str, session: str | None = None) -> list[str]:
     a = adapter(provider)
     new = [a["new_session"], session] if session and a.get("new_session") else []
-    if session and a.get("create_session"):
-        new = [x.replace("{id}", session) for x in a["resume"]]
     return [command, *flag_list, *new, *a.get("prompt", []), prompt]
 
 

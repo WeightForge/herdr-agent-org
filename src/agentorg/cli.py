@@ -125,8 +125,8 @@ def add_parser() -> argparse.ArgumentParser:
 
     q = sub.add_parser("doctor", help="Check local availability (no provider API calls)")
     q.add_argument("--path", default=".")
-    q = sub.add_parser("install", help="Install skills in Claude Code, Codex (also read by OpenCode, Copilot and Cursor) and/or Antigravity")
-    q.add_argument("--target", choices=("claude", "codex", "antigravity", "opencode", "copilot", "cursor", "both", "all"), default="both")
+    q = sub.add_parser("install", help="Install skills in Claude Code, Codex (also read by OpenCode and Copilot) and/or Antigravity")
+    q.add_argument("--target", choices=("claude", "codex", "antigravity", "opencode", "copilot", "both", "all"), default="both")
     q.add_argument("--force", action="store_true", help="Replace named skill folders")
     q = sub.add_parser("_launch", help=argparse.SUPPRESS)
     q.add_argument("--project", required=True)
@@ -268,7 +268,7 @@ def detect_profiles(profiles: dict) -> list:
             default = entry.name == base
             found.append({"alias": entry.name.lstrip("."), "provider": provider, "_dir": entry.resolve(), "_default": default,
                           "config_dir": None if default else str(entry.resolve())})
-    for provider in ("antigravity", "opencode", "cursor"):  # no account dir: one profile per machine
+    for provider in ("antigravity", "opencode"):  # no account dir: one profile per machine
         if which(default_command(provider)):
             found.append({"alias": provider, "provider": provider, "config_dir": None, "_dir": None, "_default": True})
     for item in found:
@@ -402,7 +402,7 @@ def install_skills(ns):
         targets = [claude_home / "skills"]
     else:
         targets = []
-    if ns.target in ("codex", "opencode", "copilot", "cursor", "both", "all"):  # all of them read ~/.agents/skills
+    if ns.target in ("codex", "opencode", "copilot", "both", "all"):  # all three read ~/.agents/skills
         targets.append(Path.home() / ".agents" / "skills")
     if ns.target in ("antigravity", "all"):
         targets.append(Path.home() / ".gemini" / "config" / "skills")

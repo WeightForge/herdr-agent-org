@@ -295,11 +295,8 @@ def start_team(project: Path, *, apply: bool = False, panes: bool = True, report
         if doc["kind"] == "software" and role["mode"] == "worker" and doc.get("policies", {}).get("isolate_worker_worktrees", True):
             # a running worker may have switched branches in its own worktree; only a new launch checks it (live)
             cwd = ensure_worktree(project, role) if apply and active is None else worktree_info(project, role)[0]
-        profile = resolve_profile(role, profiles)
-        provider = profile["provider"]
+        provider = resolve_profile(role, profiles)["provider"]
         session = str(uuid.uuid4()) if adapter(provider).get("new_session") else None
-        if apply and active is None and adapter(provider).get("create_session"):
-            session = create_session(profile)
         cmd = role_launch_cmd(project, role, cwd, session=session)
         item = {"role": role["id"], "terminal": name, "cwd": str(cwd), "command": cmd, "action": "preview"}
         if apply:
@@ -329,14 +326,6 @@ def start_team(project: Path, *, apply: bool = False, panes: bool = True, report
 
 # provider: (text that marks its folder-trust prompt, keys that accept it, text that marks a ready composer)
 TRUST_PROMPTS = {p: a["trust"] for p, a in providers.ADAPTERS.items() if a.get("trust")}
-
-
-def create_session(profile: dict) -> str | None:
-    """A new conversation id from the CLI itself (Cursor `agent create-chat`), or None (the launch then starts its own)."""
-    r = run_process([which(profile["command"]) or profile["command"], *adapter(profile["provider"])["create_session"]],
-                    timeout=30, env=_provider_env(profile["provider"], profile.get("config_dir")))
-    sid = (r.stdout or "").strip().splitlines()[-1:] if r.returncode == 0 else []
-    return sid[0].strip() if sid and SESSION_RE.fullmatch(sid[0].strip()) else None
 
 
 def wait_for_screen(name: str, text: str, timeout: float = 60) -> bool:
@@ -1105,10 +1094,12 @@ def resume_team(project: Path, *, apply: bool = False, panes: bool = True) -> li
             if sent.returncode not in (0, 124):
                 item.update(action="failed", reason=(sent.stderr or sent.stdout).strip()[:200])
             elif active is None:
-                recreated.append(item)
+                recreated.append({**item, "provider": rec.get("provider")})
                 ready = adapter(rec.get("provider") or "").get("serial_ready")
                 if ready:
                     wait_for_screen(name, ready)
+    if apply and recreated and autonomy(doc, project) == "full":  # Copilot asks again on every resume (live)
+        accept_trust_prompts([(i["terminal"], i["provider"]) for i in recreated])
     if apply and recreated and panes:
         arrange_panes(project, recreated, pm=pm_terminal(runtime.get("pm_terminal") or ""))
     changed = any(i["action"] in ("recreate", "resume_in_shell") for i in items)

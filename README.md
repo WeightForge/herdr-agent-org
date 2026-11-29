@@ -23,7 +23,7 @@ Start the team, go to sleep, and come back to finished work, a short list of que
 
 ---
 
-`agentorg`, the CLI of herdr-agent-org, is a small, dependency-free Python tool plus four agent skills. It starts a **PM → reviewer → worker** team of Claude Code, Codex, Antigravity, OpenCode, GitHub Copilot CLI or Cursor CLI sessions (or any other CLI) on Herdr App and its `hc` CLI, gives each software worker its own Git worktree, and keeps all coordination in plain files under `.ai/`.
+`agentorg`, the CLI of herdr-agent-org, is a small, dependency-free Python tool plus four agent skills. It starts a **PM → reviewer → worker** team of Claude Code, Codex, Antigravity, OpenCode or GitHub Copilot CLI sessions (or any other CLI) on Herdr App and its `hc` CLI, gives each software worker its own Git worktree, and keeps all coordination in plain files under `.ai/`.
 
 > Status: 1.0. Unit tests mock `hc` and the providers; each release is also run live on Herdr with real agents (see the [changelog](https://github.com/WeightForge/herdr-agent-org/blob/main/CHANGELOG.md) for what was verified and what was not). Read [Safety](#safety-model) before turning on full autonomy.
 
@@ -50,7 +50,7 @@ One giant PM prompt that dispatches, polls, relays review comments and remembers
 - `agentorg team cleanup [--apply]`: report (dry run) or remove clean, merged worktrees and branches of finished tasks.
 - An adaptive team: the bootstrap proposal says why each role exists and what can run in parallel; the PM reassesses team size after each milestone and proposes changes to you.
 - Six escalation codes, written to `.ai/inbox/`, so nothing depends on a message arriving.
-- Local-only provider profiles for `claude`, `codex`, `antigravity`, `opencode`, `copilot`, `cursor` and `generic` (any other CLI); no credentials stored, no account fallback. See [Supported harnesses](#supported-harnesses).
+- Local-only provider profiles for `claude`, `codex`, `antigravity`, `opencode`, `copilot` and `generic` (any other CLI); no credentials stored, no account fallback. See [Supported harnesses](#supported-harnesses).
 - `team up --apply` from a Herdr App terminal shows the team as panes in your current tab (reviewers in a column, their workers to the right); `--no-panes` opts out.
 - Blocked-terminal reporting without copying prompt text.
 - Standard library only; Windows and Linux.
@@ -60,7 +60,7 @@ One giant PM prompt that dispatches, polls, relays review comments and remembers
 - Herdr App with `hc` 0.1.22 or newer (the current app and core, not the unrelated legacy `herdr` TUI). Check with `hc --skill`.
 - Python 3.10+ and Git.
 - `uv` (for `uvx`, used by the plugin skills when `agentorg` is not on `PATH`) or a pip-installed `agentorg`.
-- At least one provider CLI, already logged in: `claude`, `codex`, `agy` (Antigravity), `opencode`, `copilot` or `agent` (Cursor).
+- At least one provider CLI, already logged in: `claude`, `codex`, `agy` (Antigravity), `opencode` or `copilot`.
 
 ## Quickstart
 
@@ -125,7 +125,7 @@ pip install herdr-agent-org
 agentorg install --target both        # skills for Claude Code and Codex (also: claude | codex | antigravity | all)
 ```
 
-Without a pip install, prefix any command with `uvx --from git+https://github.com/WeightForge/herdr-agent-org@v1.2.0 agentorg`.
+Without a pip install, prefix any command with `uvx --from git+https://github.com/WeightForge/herdr-agent-org@v1.3.0 agentorg`.
 
 Profiles are local aliases: an executable, an optional config directory (`--config-dir`, e.g. a separate `CLAUDE_CONFIG_DIR`) and a public model/effort. No key is stored. The CLI must already be installed and logged in.
 
@@ -180,13 +180,12 @@ Every harness is one entry in [`src/agentorg/providers.py`](https://github.com/W
 | `codex` | `codex` | yes | yes / yes | `CODEX_HOME` | id found after launch | yes | yes |
 | `antigravity` | `agy` | yes | yes / yes | no | id found after launch | yes | yes |
 | `opencode` | `opencode` | yes (`--auto`) | yes (`provider/model`) / no | no | id found after launch | **no** (see below) | yes (1.3.0, free model) |
-| `copilot` | `copilot` | yes (`--yolo`) | yes / yes | `COPILOT_HOME` | session id set at launch | unknown | not yet |
-| `cursor` | `agent` | yes (`--force`) | yes / no | no | chat id created before launch | unknown | not yet |
+| `copilot` | `copilot` | yes (`--yolo`) | yes / yes | `COPILOT_HOME` | session id set at launch | yes | yes (1.3.0) |
 | `generic` | yours (`--command`) | no | no / no | no | no | depends on the CLI | n/a |
 
 - `generic` runs `COMMAND PROMPT` and nothing else; wrap a CLI that takes its prompt differently in a small script. Use it for workers whose CLI agentorg does not know yet.
 - OpenCode reports no status to `hc`, so the watcher cannot see that an OpenCode agent is busy and may wake the PM once per stale window while it works. Prefer Claude Code or Codex for the PM. OpenCode agents share one database, so `team up` starts them one at a time.
-- OpenCode, Copilot and Cursor read skills from `~/.agents/skills`: `agentorg install --target opencode` (or `copilot`, `cursor`) copies the four skills there.
+- OpenCode and Copilot read skills from `~/.agents/skills`: `agentorg install --target opencode` (or `copilot`) copies the four skills there.
 
 ### Full autonomy
 
@@ -274,7 +273,7 @@ Task `T-1`: add a CSV export. One owner, one reviewer, one worker.
 | Command | What it does |
 |---|---|
 | `agentorg init [--template engineering\|research\|content] [--name N]` | Create missing `.ai/` files and `.ai/PROTOCOL.md`; never overwrites |
-| `agentorg profile add NAME --provider claude\|codex\|antigravity\|opencode\|copilot\|cursor\|generic [--config-dir D] [--model M] [--effort E] [--native-profile P] [--command EXE] [--replace]` | Save a local profile alias (no secrets) |
+| `agentorg profile add NAME --provider claude\|codex\|antigravity\|opencode\|copilot\|generic [--config-dir D] [--model M] [--effort E] [--native-profile P] [--command EXE] [--replace]` | Save a local profile alias (no secrets) |
 | `agentorg profile list \| remove NAME` | Inspect or delete aliases |
 | `agentorg profile skills [NAME...] [--json]` | List skills installed for profiles (default: all): name, one-line description, source. Reads only skill folder names and SKILL.md `name`/`description`; plugin skills are named `plugin:skill` for Claude |
 | `agentorg profile detect [--add]` | Find Claude/Codex config dirs and `agy` by existence checks only; `--add` registers new ones (default `~/.claude` and `~/.codex` are stored as `config_dir: null`) |
@@ -294,7 +293,7 @@ Task `T-1`: add a CSV export. One owner, one reviewer, one worker.
 | `agentorg team reconcile` | Same as `status`, and refresh the untracked `.ai/RUNTIME.json` |
 | `agentorg team down [--apply] [--remove-worktrees]` | Dry run by default; stops only terminals whose labels match this project, workers first; worktree removal never uses `--force`, branches are kept |
 | `agentorg team smoke [--keep]` | Live check against a running Herdr core using fake agents; zero model tokens |
-| `agentorg install [--target claude\|codex\|antigravity\|opencode\|copilot\|cursor\|both\|all] [--force]` | Copy the four skills into provider skill folders |
+| `agentorg install [--target claude\|codex\|antigravity\|opencode\|copilot\|both\|all] [--force]` | Copy the four skills into provider skill folders |
 | `python evals/run.py --agent-cmd "..."` | Skill evals with regex grading (see `evals/`) |
 
 **Supported scope.** The software team (PM + worker + reviewer) is the supported setup. The `research` and `content` templates are experimental: `init` warns and `team plan` reports `"experimental": true`.

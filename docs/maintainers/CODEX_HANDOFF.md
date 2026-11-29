@@ -1,4 +1,4 @@
-# Maintainer handoff (1.2.0)
+# Maintainer handoff (1.3.0)
 
 Short orientation for the next maintainer or coding agent. Read `README.md`, `docs/ARCHITECTURE.md`, `SECURITY.md` and `AGENTS.md` first.
 
