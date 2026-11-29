@@ -47,11 +47,26 @@ class ResumeTest(Fixture):
 
         with patch("agentorg.runtime.hc_ready"), patch("agentorg.runtime.existing_terminal", side_effect=existing), \
              patch("agentorg.runtime.run_process", side_effect=proc), patch("agentorg.runtime.arrange_panes") as panes, \
-             patch("agentorg.runtime.ensure_worktree", side_effect=lambda p, r: self.project):
+             patch("agentorg.runtime.ensure_worktree", side_effect=lambda p, r: self.project),              patch("agentorg.runtime.accept_trust_prompts") as self.accept:
             return runtime.resume_team(self.project, apply=apply), panes
 
     def names(self):
         return [runtime.terminal_name(self.project, r["id"]) for r in self.team]
+
+    def test_recreated_roles_get_their_trust_prompt_answered(self):
+        items, _ = self.run_resume({})  # every terminal gone
+        self.assertEqual({i["action"] for i in items if i["role"] != "pm"}, {"recreate"})
+        self.assertEqual(sorted(self.accept.call_args[0][0]), sorted((n, "claude") for n in self.names()))
+
+    def test_generic_role_is_not_resumed(self):
+        self.write_runtime()
+        rt = config.read_json(self.project / ".ai" / "RUNTIME.json")
+        for rec in rt["terminals"].values():
+            rec["provider"] = "generic"
+        config.write_json(self.project / ".ai" / "RUNTIME.json", rt)
+        with patch.object(self, "write_runtime"):
+            items, _ = self.run_resume({})
+        self.assertEqual({i["action"] for i in items if i["role"] != "pm"}, {"no_session"})
 
     def test_dry_run_sends_nothing(self):
         items, _ = self.run_resume({n: shell() for n in self.names()}, apply=False)

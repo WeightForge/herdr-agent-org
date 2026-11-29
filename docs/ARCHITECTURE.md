@@ -29,7 +29,9 @@ When the PM runs in a Herdr App terminal, `team up --apply` then gives each role
 
 ## Role skills
 
-A role in `.ai/TEAM.json` may carry `skills`: up to 8 skill names (letters, digits, `- _ . :`; `plugin:skill` for Claude plugin skills). `make_agent_prompt` adds one sentence naming them when the list is non-empty. `agentorg profile skills` (`src/agentorg/skills.py`) discovers what is installed per profile: Claude `<dir>/skills/*` and the installed version of each plugin under `<dir>/plugins/cache/<marketplace>/<plugin>/<version>/` (`installed_plugins.json` says which version); Codex `<home>/skills/*`, `~/.agents/skills/*` and `<home>/plugins/cache/...`; Antigravity `~/.gemini/config/skills/*` and `~/.gemini/config/plugins/*/skills/*`. `team plan` and `team up` warn, never fail, for a role skill not found for its profile. Old manifests without `skills` stay valid.
+Provider differences (flags, prompt, resume, account directory, trust prompt, PM detection, skill folders) live in one table, `src/agentorg/providers.py`; `runtime.py` asks it instead of branching on provider names. Session discovery for CLIs that pick their own ids stays in `runtime.find_session`.
+
+A role in `.ai/TEAM.json` may carry `skills`: up to 8 skill names (letters, digits, `- _ . :`; `plugin:skill` for Claude plugin skills). `make_agent_prompt` adds one sentence naming them when the list is non-empty. `agentorg profile skills` (`src/agentorg/skills.py`) discovers what is installed per profile: Claude `<dir>/skills/*` and the installed version of each plugin under `<dir>/plugins/cache/<marketplace>/<plugin>/<version>/` (`installed_plugins.json` says which version); Codex `<home>/skills/*`, `~/.agents/skills/*` and `<home>/plugins/cache/...`; Antigravity `~/.gemini/config/skills/*` and `~/.gemini/config/plugins/*/skills/*`. OpenCode and Copilot: the `skills` folders of their entry in `src/agentorg/providers.py` (all include `~/.agents/skills`). `team plan` and `team up` warn, never fail, for a role skill not found for its profile. Old manifests without `skills` stay valid.
 
 ## Escalation inbox
 

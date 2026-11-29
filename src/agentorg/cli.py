@@ -14,6 +14,7 @@ from . import __version__
 from .config import (OrgError, load_profiles, save_profiles, profiles_path, validate_id,
                      load_project, validate_project, known_projects, register_project, set_trusted, write_json, read_json, check_safe_text, validate_skills, template_document, resolve_role, project_file)
 from .skills import discover_skills
+from .providers import ADAPTERS, PROVIDERS, adapter, default_command
 from .runtime import (blocked_info, redact_record, start_team, launch_agent_process, terminal_name, hc_ready,
                       existing_terminal, owner_labels, read_runtime, update_runtime, config_changed, run_process, validate_binaries, which, stop_team, inbox_pending,
                       install_protocol, task_states, team_warnings, cleanup_report, _active, pending_owner_decisions, watch_once, STALE_MINUTES,
@@ -34,9 +35,9 @@ def add_parser() -> argparse.ArgumentParser:
     ps = q.add_subparsers(dest="op", required=True)
     add = ps.add_parser("add", help="Create/update a named local profile")
     add.add_argument("name")
-    add.add_argument("--provider", choices=("claude", "codex", "antigravity"), required=True)
-    add.add_argument("--command", dest="executable", help="Executable name/path, not a shell alias")
-    add.add_argument("--config-dir", help="CLAUDE_CONFIG_DIR or CODEX_HOME (not antigravity); no secret values")
+    add.add_argument("--provider", choices=sorted(PROVIDERS), required=True)
+    add.add_argument("--command", dest="executable", help="Executable name/path, not a shell alias (required for generic)")
+    add.add_argument("--config-dir", help="CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME (claude, codex, copilot only); no secret values")
     add.add_argument("--native-profile", help="Optional Codex --profile name")
     add.add_argument("--model")
     add.add_argument("--effort")
@@ -62,7 +63,7 @@ def add_parser() -> argparse.ArgumentParser:
     setrole.add_argument("--focus", help="What this role concentrates on in this project")
     setrole.add_argument("--skills", help="Comma-separated skill names for this role (see profile skills); empty string clears")
     routes = setrole.add_mutually_exclusive_group()
-    routes.add_argument("--reviewer-role", help="Reviewer role for a worker (direct Worker → Reviewer reporting)")
+    routes.add_argument("--reviewer-role", help="Reviewer role for a worker (direct Worker -> Reviewer reporting)")
     routes.add_argument("--clear-reviewer-role", action="store_true")
     group = setrole.add_mutually_exclusive_group()
     group.add_argument("--enable", action="store_true")
@@ -114,7 +115,7 @@ def add_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("pm", help="PM session bookkeeping")
     q.add_argument("op", choices=("register",))
     q.add_argument("--path", default=".")
-    q.add_argument("--provider", choices=("claude", "codex", "antigravity"), help="Only when it cannot be detected from the environment")
+    q.add_argument("--provider", choices=sorted(p for p, a in ADAPTERS.items() if a.get("resume")), help="Only when it cannot be detected from the environment")
     q.add_argument("--model", help="Your own model, so resume reopens you on it (else the provider default)")
     q.add_argument("--effort", help="Your own reasoning effort, for the same reason")
 
@@ -124,8 +125,8 @@ def add_parser() -> argparse.ArgumentParser:
 
     q = sub.add_parser("doctor", help="Check local availability (no provider API calls)")
     q.add_argument("--path", default=".")
-    q = sub.add_parser("install", help="Install skills in Claude Code, Codex, and/or Antigravity")
-    q.add_argument("--target", choices=("claude", "codex", "antigravity", "both", "all"), default="both")
+    q = sub.add_parser("install", help="Install skills in Claude Code, Codex (also read by OpenCode and Copilot) and/or Antigravity")
+    q.add_argument("--target", choices=("claude", "codex", "antigravity", "opencode", "copilot", "both", "all"), default="both")
     q.add_argument("--force", action="store_true", help="Replace named skill folders")
     q = sub.add_parser("_launch", help=argparse.SUPPRESS)
     q.add_argument("--project", required=True)
@@ -222,10 +223,12 @@ def skills_cmd(ns, profiles):
 
 def build_profile(provider, executable, config_dir, native_profile, model, effort) -> dict:
     """Validate and build one profile record (shared by `profile add` and `profile detect --add`)."""
-    if native_profile and provider != "codex":
-        raise OrgError("--native-profile is supported for Codex only")
-    if provider == "antigravity" and config_dir:
-        raise OrgError("--config-dir is not supported for antigravity")
+    a = adapter(provider)
+    for opt, value in (("native-profile", native_profile), ("model", model), ("effort", effort)):
+        if value and not a.get(opt.replace("-", "_")):
+            raise OrgError(f"--{opt} is not supported for {provider}")
+    if config_dir and not a.get("account_env"):
+        raise OrgError(f"--config-dir is not supported for {provider}")
     for opt, value in (("model", model), ("effort", effort), ("native-profile", native_profile)):
         if value:
             check_safe_text(value, "--" + opt)
@@ -235,7 +238,9 @@ def build_profile(provider, executable, config_dir, native_profile, model, effor
         if not path.is_dir():
             raise OrgError(f"Config directory does not exist: {path}")
         resolved = str(path)
-    command = executable or ("agy" if provider == "antigravity" else provider)
+    command = executable or default_command(provider)
+    if not command:
+        raise OrgError(f"--command is required for {provider}")
     if not command or any(ch in command for ch in ("\n", "\r", "\0")):
         raise OrgError("Invalid executable command")
     if not which(command):
@@ -246,7 +251,8 @@ def build_profile(provider, executable, config_dir, native_profile, model, effor
 
 # (provider, default dir name, marker files/dirs; any one is enough)
 _DETECT = (("claude", ".claude", ("settings.json", ".credentials.json", "projects")),
-           ("codex", ".codex", ("config.toml", "auth.json")))
+           ("codex", ".codex", ("config.toml", "auth.json")),
+           ("copilot", ".copilot", ("config.json",)))
 
 
 def detect_profiles(profiles: dict) -> list:
@@ -262,10 +268,11 @@ def detect_profiles(profiles: dict) -> list:
             default = entry.name == base
             found.append({"alias": entry.name.lstrip("."), "provider": provider, "_dir": entry.resolve(), "_default": default,
                           "config_dir": None if default else str(entry.resolve())})
-    if which("agy"):
-        found.append({"alias": "antigravity", "provider": "antigravity", "config_dir": None, "_dir": None, "_default": True})
+    for provider in ("antigravity", "opencode"):  # no account dir: one profile per machine
+        if which(default_command(provider)):
+            found.append({"alias": provider, "provider": provider, "config_dir": None, "_dir": None, "_default": True})
     for item in found:
-        item["command_found"] = bool(which("agy" if item["provider"] == "antigravity" else item["provider"]))
+        item["command_found"] = bool(which(default_command(item["provider"])))
         item["registered_as"] = None
         for name, prof in profiles.items():
             cfg = prof.get("config_dir")
@@ -372,7 +379,8 @@ def role_cmd(ns):
 def doctor(ns):
     root = rootpath(ns.path)
     checks = {"python": sys.version.split()[0], "hc": bool(which("hc")), "git": bool(which("git")),
-              "claude": bool(which("claude")), "codex": bool(which("codex")), "agy": bool(which("agy")), "project_initialized": project_file(root).exists()}
+              **{a["command"]: bool(which(a["command"])) for a in ADAPTERS.values() if a.get("command")},
+              "project_initialized": project_file(root).exists()}
     if checks["project_initialized"]:
         doc = load_project(root)
         checks["project_id"] = doc["project_id"]
@@ -394,7 +402,7 @@ def install_skills(ns):
         targets = [claude_home / "skills"]
     else:
         targets = []
-    if ns.target in ("codex", "both", "all"):
+    if ns.target in ("codex", "opencode", "copilot", "both", "all"):  # all three read ~/.agents/skills
         targets.append(Path.home() / ".agents" / "skills")
     if ns.target in ("antigravity", "all"):
         targets.append(Path.home() / ".gemini" / "config" / "skills")

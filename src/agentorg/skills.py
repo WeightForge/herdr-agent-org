@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+from .providers import ADAPTERS
+
 from .config import SKILL_RE
 
 BUILTIN_PREFIX = "agent-org-"  # our own skills: always present, never suggested
@@ -128,6 +130,12 @@ def discover_skills(provider: str, config_dir=None, home=None) -> list:
         found = _skills_in(base / "skills", "user")
         for plugin in sorted(p for p in (base / "plugins").glob("*") if p.is_dir()):
             found += _skills_in(plugin / "skills", plugin.name)
+    elif provider in ("opencode", "copilot"):
+        a = ADAPTERS[provider]
+        base = cfg or home / (a.get("home") or ".")
+        found = []
+        for d in a["skills"]:
+            found += _skills_in(base / d[2:] if d.startswith("@/") else home / d[2:], "user")
     else:
         return []
     seen, unique = set(), []
