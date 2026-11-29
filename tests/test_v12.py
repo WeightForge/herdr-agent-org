@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agentorg import cli, config, runtime
+from agentorg import cli, config, providers, runtime
 from test_v03 import Fixture
 from test_v10 import TaskMixin
 
@@ -101,7 +101,7 @@ class PromptAndFlagsTest(Fixture):
         self.assertEqual(runtime._provider_flags("claude", True, "haiku", "low"),
                          ["--dangerously-skip-permissions", "--model", "haiku", "--effort", "low"])
         self.assertEqual(runtime._provider_flags("codex", False, "m", "high", "work"),
-                         runtime.CODEX_FLAGS + ["--profile", "work", "-m", "m", "-c", "model_reasoning_effort=high"])
+                         providers.ADAPTERS["codex"]["flags"] + ["--profile", "work", "-m", "m", "-c", "model_reasoning_effort=high"])
 
     def test_removed_modes_are_rejected(self):
         self.init()

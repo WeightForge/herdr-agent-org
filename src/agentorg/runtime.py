@@ -14,6 +14,8 @@ import time
 import uuid
 from pathlib import Path
 from .skills import discover_skills
+from . import providers
+from .providers import adapter
 from .config import autonomy, untrusted_full, check_safe_text, OrgError, read_json, write_json, org_home, register_project, load_project, load_profiles, resolve_profile, resolve_role
 
 
@@ -293,8 +295,11 @@ def start_team(project: Path, *, apply: bool = False, panes: bool = True, report
         if doc["kind"] == "software" and role["mode"] == "worker" and doc.get("policies", {}).get("isolate_worker_worktrees", True):
             # a running worker may have switched branches in its own worktree; only a new launch checks it (live)
             cwd = ensure_worktree(project, role) if apply and active is None else worktree_info(project, role)[0]
-        provider = resolve_profile(role, profiles)["provider"]
-        session = str(uuid.uuid4()) if provider == "claude" else None
+        profile = resolve_profile(role, profiles)
+        provider = profile["provider"]
+        session = str(uuid.uuid4()) if adapter(provider).get("new_session") else None
+        if apply and active is None and adapter(provider).get("create_session"):
+            session = create_session(profile)
         cmd = role_launch_cmd(project, role, cwd, session=session)
         item = {"role": role["id"], "terminal": name, "cwd": str(cwd), "command": cmd, "action": "preview"}
         if apply:
@@ -307,6 +312,8 @@ def start_team(project: Path, *, apply: bool = False, panes: bool = True, report
                 # 124 may be an hc check-in timeout: do not relaunch; inspect its terminal.
                 item["action"] = "launched" if spawned.returncode == 0 else "verify-terminal"
                 item["output"] = (spawned.stdout or "")[-400:]
+                if adapter(provider).get("serial_ready"):
+                    wait_for_screen(name, adapter(provider)["serial_ready"])
             item["provider"] = provider
             fields = {"name": name, "cwd": str(cwd), "status": item["action"], "provider": provider, "profile": role["profile"]}
             if item["action"] != "reused":  # a reused terminal keeps the session it already runs
@@ -321,11 +328,25 @@ def start_team(project: Path, *, apply: bool = False, panes: bool = True, report
 
 
 # provider: (text that marks its folder-trust prompt, keys that accept it, text that marks a ready composer)
-TRUST_PROMPTS = {
-    "codex": ("Trust this folder?", ["enter"], "Ask Codex to do anything"),  # 1. Trust and continue is preselected
-    "antigravity": ("Do you trust the contents of this project?", ["enter"], "? for shortcuts"),  # Yes is preselected
-    "claude": ("Yes, I trust this folder", ["down", "enter"], "bypass permissions"),  # "No, exit" is preselected
-}
+TRUST_PROMPTS = {p: a["trust"] for p, a in providers.ADAPTERS.items() if a.get("trust")}
+
+
+def create_session(profile: dict) -> str | None:
+    """A new conversation id from the CLI itself (Cursor `agent create-chat`), or None (the launch then starts its own)."""
+    r = run_process([which(profile["command"]) or profile["command"], *adapter(profile["provider"])["create_session"]],
+                    timeout=30, env=_provider_env(profile["provider"], profile.get("config_dir")))
+    sid = (r.stdout or "").strip().splitlines()[-1:] if r.returncode == 0 else []
+    return sid[0].strip() if sid and SESSION_RE.fullmatch(sid[0].strip()) else None
+
+
+def wait_for_screen(name: str, text: str, timeout: float = 60) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if text in (run_process(["hc", "read", name], timeout=15).stdout or ""):
+            return True
+        time.sleep(1)
+    print(f"WARNING: {name} did not show {text!r} in {timeout:.0f}s; check it (hc read {name}).", file=sys.stderr)
+    return False
 
 
 def accept_trust_prompts(terminals: list, timeout: float = 60) -> list:
@@ -863,54 +884,13 @@ def make_agent_prompt(project: Path, role: dict, pm: str | None = None) -> str:
 
 
 def _provider_env(provider: str, config_dir: str | None) -> dict:
-    env = os.environ.copy()
-    if provider == "antigravity":
-        if config_dir:
-            raise OrgError("antigravity profiles support neither config_dir nor native_profile")
-    elif provider == "claude":
-        if config_dir:
-            for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"):
-                env.pop(key, None)
-            env["CLAUDE_CONFIG_DIR"] = config_dir
-        else:
-            env.pop("CLAUDE_CONFIG_DIR", None)
-    else:
-        if config_dir:
-            for key in ("OPENAI_API_KEY", "CODEX_ACCESS_TOKEN"):
-                env.pop(key, None)
-            env["CODEX_HOME"] = config_dir
-        else:
-            env.pop("CODEX_HOME", None)
-    return env
+    if config_dir and not adapter(provider).get("account_env"):
+        raise OrgError(f"{provider} profiles do not support config_dir")
+    return providers.account_env(provider, os.environ, config_dir)
 
 
-# --no-daemon: hc --skill, else commands run outside hc. No update check: on resume it is a menu that stalls an unattended agent (live).
-# No paste burst: hc send types fast, Codex took it for a paste and kept Enter as a newline, so a dispatch sat unsent (live).
-CODEX_FLAGS = ["--no-daemon", "-c", "check_for_update_on_startup=false", "-c", "disable_paste_burst=true"]
-
-
-def _provider_flags(provider: str, full: bool, model=None, effort=None, native_profile=None) -> list[str]:
-    """CLI flags for a launch and for a resume: one place, so a vendor flag change cannot miss one path (it did once)."""
-    flags = CODEX_FLAGS[:] if provider == "codex" else []
-    if full:
-        flags.append("--dangerously-bypass-approvals-and-sandbox" if provider == "codex" else "--dangerously-skip-permissions")
-    if native_profile:
-        flags += ["--profile", native_profile]
-    if model:
-        flags += ["-m", model] if provider == "codex" else ["--model", model]
-    if effort:
-        flags += ["-c", f"model_reasoning_effort={effort}"] if provider == "codex" else ["--effort", effort]
-    return flags
-
-
-def _resume_cmd(provider: str, command: str, flags: list, session: str, prompt: str | None = None) -> list[str]:
-    """Reopen a provider conversation: an id, or "last" (most recent in the cwd) when none was recorded."""
-    last = session == "last"
-    if provider == "codex":
-        return [command, "resume", *flags, "--last" if last else session] + ([prompt] if prompt else [])
-    if provider == "claude":
-        return [command, *flags, *(["--continue"] if last else ["--resume", session])] + ([prompt] if prompt else [])
-    return [command, *flags, *(["--continue"] if last else ["--conversation", session])] + (["-i", prompt] if prompt else [])
+_provider_flags = providers.flags
+_resume_cmd = providers.resume_argv
 
 
 def _run_provider(cmd: list, env: dict):
@@ -927,20 +907,15 @@ def launch_agent_process(project: Path, role_id: str, pm: str | None = None, ses
     role = resolve_role(doc, role_id)
     profile = resolve_profile(role, load_profiles())
     provider = profile["provider"]
-    if provider == "antigravity" and profile.get("native_profile"):
-        raise OrgError("antigravity profiles support neither config_dir nor native_profile")
     env = _provider_env(provider, profile.get("config_dir"))
-    if profile.get("native_profile") and provider != "codex":
+    if profile.get("native_profile") and not adapter(provider).get("native_profile"):
         raise OrgError("native_profile is only supported for Codex")
     flags = _provider_flags(provider, autonomy(doc, project) == "full", role.get("model") or profile.get("model"),
                             role.get("effort") or profile.get("effort"), profile.get("native_profile"))
     if resume:
         return _run_provider(_resume_cmd(provider, profile["command"], flags, resume), env)
-    if provider == "claude" and session:
-        flags.extend(["--session-id", session])
     prompt = make_agent_prompt(project, role, pm_terminal(pm or "") if pm else None)
-    # agy rejects a positional prompt; -i starts an interactive session with it.
-    return _run_provider([profile["command"], *flags, *(["-i", prompt] if provider == "antigravity" else [prompt])], env)
+    return _run_provider(providers.launch_argv(provider, profile["command"], flags, prompt, session), env)
 
 
 # ---- sessions and resume ------------------------------------------------------------------------------------------
@@ -949,7 +924,6 @@ SHELLS = {"powershell", "pwsh", "cmd", "bash", "sh", "zsh", "dash", "fish"}
 SESSION_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
 PM_WAKE = ("The machine was restarted and the team was resumed in its original panes. Run the agent-org-recovery skill: "
            "agentorg team status, read QUESTION.md and .ai/inbox, restart the watcher (agentorg team watch --loop), then continue.")
-PROVIDER_COMMAND = {"claude": "claude", "codex": "codex", "antigravity": "agy"}
 
 
 def _same_path(a, b) -> bool:
@@ -960,13 +934,23 @@ def _birth(st) -> float:
     return getattr(st, "st_birthtime", None) or (st.st_ctime if os.name == "nt" else st.st_mtime)
 
 
+def _opencode_sessions(cwd) -> list:
+    """(created seconds, id) of OpenCode sessions in cwd, from its own CLI (they live in a SQLite db)."""
+    r = run_process([which("opencode") or "opencode", "session", "list", "--format", "json", "-n", "50"], cwd=str(cwd), timeout=30)
+    try:
+        rows = json.loads(r.stdout or "[]") if r.returncode == 0 else []
+        return [(row["created"] / 1000, row["id"]) for row in rows if _same_path(row.get("directory", ""), cwd)]
+    except (ValueError, KeyError, TypeError):
+        return []
+
+
 def find_session(provider: str, cwd, config_dir, since: float, claimed: set, newest: bool = False) -> str | None:
     """Best-effort id of a provider conversation that no role has claimed. Reads names, times and the first line's id/cwd only.
 
-    shortcut: Codex matches by cwd and time; agy keeps no cwd on disk, so it takes the earliest conversation created
+    shortcut: Codex and OpenCode match by cwd and time; agy keeps no cwd on disk. agy and OpenCode take the earliest conversation created
     since launch (newest=True: the most recently written one, for a PM that is running right now). Verify with a live run.
     """
-    home = Path(config_dir) if config_dir else Path.home() / (".claude" if provider == "claude" else ".codex")
+    home = Path(config_dir) if config_dir else Path.home() / (adapter(provider).get("home") or ".")
     found = []
     if provider == "claude":
         slug = re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
@@ -980,13 +964,15 @@ def find_session(provider: str, cwd, config_dir, since: float, claimed: set, new
                     found.append((f.stat().st_mtime, meta["id"]))
             except (OSError, ValueError, KeyError, AttributeError):
                 continue
-    else:
+    elif provider == "opencode":
+        found = _opencode_sessions(cwd)
+    elif provider == "antigravity":
         for f in (Path.home() / ".gemini" / "antigravity-cli" / "conversations").glob("*.db"):
             found.append((f.stat().st_mtime if newest else _birth(f.stat()), f.stem))
     found = sorted((t, i) for t, i in found if t >= since - 5 and i not in claimed and SESSION_RE.fullmatch(i))
     if not found:
         return None
-    return (found[0] if provider == "antigravity" and not newest else found[-1])[1]
+    return (found[0] if provider in ("antigravity", "opencode") and not newest else found[-1])[1]
 
 
 def _claimed(runtime: dict) -> set:
@@ -995,10 +981,10 @@ def _claimed(runtime: dict) -> set:
 
 
 def discover_sessions(runtime: dict) -> bool:
-    """Fill session_id for Codex/agy roles launched without one. Returns True when runtime changed."""
+    """Fill session_id for roles whose CLI picks its own id (Codex, agy, OpenCode). Returns True when runtime changed."""
     profiles, changed = load_profiles(), False
     pending = sorted((r.get("launched_at", 0), rid) for rid, r in runtime.get("terminals", {}).items()
-                     if r.get("provider") in ("codex", "antigravity") and not r.get("session_id") and r.get("cwd"))
+                     if adapter(r.get("provider")).get("discover") and not r.get("session_id") and r.get("cwd"))
     for since, rid in pending:
         rec = runtime["terminals"][rid]
         sid = find_session(rec["provider"], rec["cwd"], (profiles.get(rec.get("profile")) or {}).get("config_dir"), since, _claimed(runtime))
@@ -1011,12 +997,14 @@ def register_pm(project: Path, provider: str | None = None, model: str | None = 
     """Record the calling PM's own provider session in RUNTIME.json (run by the PM, inside its session)."""
     env = os.environ
     if not provider:
-        provider = ("claude" if env.get("CLAUDECODE") or env.get("CLAUDE_CODE_SESSION_ID") else
-                    "codex" if env.get("CODEX_THREAD_ID") or env.get("CODEX_HOME") else None)
+        provider = providers.detect_pm(env)
         if not provider:
             raise OrgError("Cannot detect the PM provider from the environment; pass --provider.")
-    config_dir = {"claude": env.get("CLAUDE_CONFIG_DIR"), "codex": env.get("CODEX_HOME")}.get(provider)
-    sid = env.get({"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID"}.get(provider, "")) or ""
+    if not providers.can_resume(provider):
+        raise OrgError(f"{provider} cannot reopen a conversation, so it cannot be a resumable PM.")
+    a = adapter(provider)
+    config_dir = env.get(a["account_env"]) if a.get("account_env") else None
+    sid = env.get(a.get("pm_session_env") or "") or ""
     if not SESSION_RE.fullmatch(sid):
         sid = find_session(provider, project, config_dir, 0, _claimed(read_runtime(project)), newest=True)
     if not sid:
@@ -1033,11 +1021,11 @@ def register_pm(project: Path, provider: str | None = None, model: str | None = 
 def resume_pm_process(project: Path):
     pm = read_runtime(project).get("pm") or {}
     provider = pm.get("provider")
-    if provider not in PROVIDER_COMMAND or not SESSION_RE.fullmatch(pm.get("session_id") or ""):
+    if not providers.default_command(provider or "") or not providers.can_resume(provider) or not SESSION_RE.fullmatch(pm.get("session_id") or ""):
         raise OrgError("No registered PM session; run agentorg pm register inside the PM first.")
     # full: an unattended team must not leave its resumed PM at permission prompts
     flags = _provider_flags(provider, autonomy(load_project(project), project) == "full", pm.get("model"), pm.get("effort"))
-    cmd = _resume_cmd(provider, PROVIDER_COMMAND[provider], flags, pm["session_id"], PM_WAKE)
+    cmd = _resume_cmd(provider, providers.default_command(provider), flags, pm["session_id"], PM_WAKE)
     return _run_provider(cmd, _provider_env(provider, pm.get("config_dir")))
 
 
@@ -1093,6 +1081,8 @@ def resume_team(project: Path, *, apply: bool = False, panes: bool = True) -> li
         rec = runtime.get("terminals", {}).get(rid, {})
         cwd = Path(rec["cwd"]) if rec.get("cwd") else project
         session = rec.get("session_id") or ("last" if not _same_path(cwd, project) else None)  # a worker's worktree is its own cwd
+        if rec.get("provider") and not providers.can_resume(rec["provider"]):
+            session = None
         try:
             active = existing_terminal(name, owner_labels(project, role))
         except OrgError as exc:
@@ -1116,6 +1106,9 @@ def resume_team(project: Path, *, apply: bool = False, panes: bool = True) -> li
                 item.update(action="failed", reason=(sent.stderr or sent.stdout).strip()[:200])
             elif active is None:
                 recreated.append(item)
+                ready = adapter(rec.get("provider") or "").get("serial_ready")
+                if ready:
+                    wait_for_screen(name, ready)
     if apply and recreated and panes:
         arrange_panes(project, recreated, pm=pm_terminal(runtime.get("pm_terminal") or ""))
     changed = any(i["action"] in ("recreate", "resume_in_shell") for i in items)

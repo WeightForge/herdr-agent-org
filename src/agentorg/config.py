@@ -8,10 +8,11 @@ import tempfile
 from importlib.resources import files
 from pathlib import Path
 
+from .providers import PROVIDERS
+
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 SKILL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")  # ':' allows plugin-qualified names
 MAX_ROLE_SKILLS = 8
-PROVIDERS = {"claude", "codex", "antigravity"}
 ROLE_MODES = {"worker", "reviewer"}
 AUTONOMY = ("full", "supervised")
 
