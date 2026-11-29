@@ -12,7 +12,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 SKILL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")  # ':' allows plugin-qualified names
 MAX_ROLE_SKILLS = 8
 PROVIDERS = {"claude", "codex", "antigravity"}
-ROLE_MODES = {"worker", "reviewer", "researcher", "observer"}
+ROLE_MODES = {"worker", "reviewer"}
 AUTONOMY = ("full", "supervised")
 
 
@@ -37,11 +37,31 @@ def known_projects() -> list:
     return read_json(org_home() / "projects.json", default={"projects": []}).get("projects", [])
 
 
+def _registry() -> dict:
+    data = read_json(org_home() / "projects.json", default={"schema_version": 1, "projects": []})
+    if "trusted" not in data:  # before 1.2 there was no trust list: every project this machine already ran stays trusted
+        data["trusted"] = list(data.get("projects", []))
+        write_json(org_home() / "projects.json", data)
+    return data
+
+
 def register_project(root: Path):
-    """Remember a project root so `agentorg resume --all` can find it. Local paths only."""
-    projects = known_projects()
-    if str(root.resolve()) not in projects:
-        write_json(org_home() / "projects.json", {"schema_version": 1, "projects": [*projects, str(root.resolve())]})
+    """Remember a project root so `agentorg resume --all` can find it. Local paths only. Registering never trusts it."""
+    data = _registry()
+    if str(root.resolve()) not in data["projects"]:
+        data["projects"].append(str(root.resolve()))
+        write_json(org_home() / "projects.json", data)
+
+
+def is_trusted(root: Path) -> bool:
+    return str(root.resolve()) in _registry()["trusted"]
+
+
+def set_trusted(root: Path, trusted: bool = True):
+    """The owner allows `autonomy: full` for this checkout on this machine (`agentorg trust`)."""
+    data, key = _registry(), str(root.resolve())
+    data["trusted"] = [p for p in data["trusted"] if p != key] + ([key] if trusted else [])
+    write_json(org_home() / "projects.json", data)
 
 
 def read_json(path: Path, *, default=None):
@@ -164,9 +184,18 @@ def validate_project(doc) -> dict:
     return doc
 
 
-def autonomy(doc: dict) -> str:
-    """A project without the field keeps the pre-0.8 behavior."""
-    return doc.get("autonomy", "supervised")
+def autonomy(doc: dict, root: Path) -> str:
+    """`full` only for a project the owner trusted on this machine: TEAM.json is committed, so a cloned repo must not
+    switch off every agent's permission prompts by itself. A project without the field keeps the pre-0.8 behavior."""
+    value = doc.get("autonomy", "supervised")
+    return value if value != "full" or is_trusted(root) else "supervised"
+
+
+def untrusted_full(doc: dict, root: Path) -> str | None:
+    if doc.get("autonomy") == "full" and not is_trusted(root):
+        return ("autonomy is full in .ai/TEAM.json but this project is not trusted on this machine, so agents start supervised. "
+                "If you wrote or reviewed this repo's .ai/ files, run: agentorg trust")
+    return None
 
 
 def template_document(name: str):

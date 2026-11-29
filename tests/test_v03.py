@@ -108,7 +108,7 @@ class V03Test(Fixture):
         self.assertEqual(runtime.inbox_pending(self.project), 1)
         out = io.StringIO()
         with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), \
-             patch("agentorg.cli.role_labels", return_value={}), contextlib.redirect_stdout(out):
+             patch("agentorg.cli.owner_labels", return_value={}), contextlib.redirect_stdout(out):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="status"))
         self.assertEqual(json.loads(out.getvalue())["inbox_pending"], 1)
 

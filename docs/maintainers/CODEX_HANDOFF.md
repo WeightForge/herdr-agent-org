@@ -1,4 +1,4 @@
-# Maintainer handoff (1.1.0)
+# Maintainer handoff (1.2.0)
 
 Short orientation for the next maintainer or coding agent. Read `README.md`, `docs/ARCHITECTURE.md`, `SECURITY.md` and `AGENTS.md` first.
 
@@ -23,15 +23,14 @@ Use `PYTHONPATH=src` (or an editable install of this checkout) so tests import t
 
 ## What is verified
 
-- Mock-tested: everything, including `profile detect` (temp HOME), role commands and the skill text.
-- Live-verified earlier: `team smoke` against Herdr core. Not yet live-tested: `resume` (a real shutdown, keep replacement, each provider's resume line, Codex/Antigravity session discovery); full autonomy with real providers (skip-permission flags, `hc keys` answers, `team watch` waking a PM), the one-question bootstrap flow in a real PM session, `profile detect` against real home directories, plugin install in each harness.
+Each CHANGELOG entry says what was verified live in Herdr and what is mock-tested only; it is the single source. Do not keep a second list here.
 
 ## Open priorities
 
 1. Live testing across Windows, Linux and Herdr versions, including the bootstrap flow with each provider.
 2. Watcher: it polls task files, the inbox and QUESTION.md (not terminal output) and keeps a persistent checkpoint of announced events in `RUNTIME.json`. `max_parallel_workers` is only warned about, never a hard cap.
 3. CI/PR adapters and mature research/content templates.
-4. Publishing to PyPI (see `PUBLISHING.md`).
+4. Proof of savings: a reproducible benchmark (tokens, cost, time, pass rate) against a single agent; needs the owner's approval for model spend.
 
 ## Rules that must not regress
 

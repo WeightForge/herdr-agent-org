@@ -64,7 +64,7 @@ class BlockedStatusTest(Fixture):
             self.make_profiles()
         out = io.StringIO()
         with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=record), \
-             patch("agentorg.cli.role_labels", return_value={}), contextlib.redirect_stdout(out):
+             patch("agentorg.cli.owner_labels", return_value={}), contextlib.redirect_stdout(out):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="status"))
         return out.getvalue()
 

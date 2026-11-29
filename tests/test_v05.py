@@ -163,7 +163,7 @@ class TaskStateTest(Fixture):
         self.task("a", progress_md="State: acknowledged\n")
         out = io.StringIO()
         with patch("agentorg.cli.hc_ready"), patch("agentorg.cli.existing_terminal", return_value=None), \
-             patch("agentorg.cli.role_labels", return_value={}), contextlib.redirect_stdout(out):
+             patch("agentorg.cli.owner_labels", return_value={}), contextlib.redirect_stdout(out):
             cli.team_cmd(SimpleNamespace(path=str(self.project), op="status"))
         data = json.loads(out.getvalue())
         for key in ("project", "inbox_pending", "blocked", "status"):
