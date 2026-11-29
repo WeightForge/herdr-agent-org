@@ -540,6 +540,9 @@ def main(argv=None):
         elif ns.command == "trust":
             root = rootpath(ns.path)
             load_project(root)
+            if not ns.revoke and not sys.stdin.isatty():
+                # agents run commands without a terminal on stdin: a prompt-injected agent must not trust a repo for the owner
+                raise OrgError("agentorg trust must be typed by the owner in a terminal (agents cannot run it). Revoking needs no terminal.")
             set_trusted(root, not ns.revoke)
             print(f"{'No longer trusted' if ns.revoke else 'Trusted'}: {root.resolve()}. "
                   + ("autonomy: full now starts supervised here." if ns.revoke else "autonomy: full in .ai/TEAM.json now applies on this machine."))

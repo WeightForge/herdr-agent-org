@@ -52,12 +52,15 @@ class TrustTest(Fixture):
         self.assertIn("agentorg trust", config.untrusted_full(doc, self.project))
         config.register_project(self.project)  # team up / status registration never trusts
         self.assertEqual(config.autonomy(doc, self.project), "supervised")
-        with contextlib.redirect_stdout(io.StringIO()):
+        with patch("sys.stdin.isatty", return_value=False), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cli.main(["trust", "--path", str(self.project)])  # an agent's tool call has no terminal
+        self.assertEqual(config.autonomy(doc, self.project), "supervised")
+        with patch("sys.stdin.isatty", return_value=True), contextlib.redirect_stdout(io.StringIO()):
             cli.main(["trust", "--path", str(self.project)])
         self.assertEqual(config.autonomy(doc, self.project), "full")
         self.assertIsNone(config.untrusted_full(doc, self.project))
-        with contextlib.redirect_stdout(io.StringIO()):
-            cli.main(["trust", "--path", str(self.project), "--revoke"])
+        with patch("sys.stdin.isatty", return_value=False), contextlib.redirect_stdout(io.StringIO()):
+            cli.main(["trust", "--path", str(self.project), "--revoke"])  # revoking needs no terminal
         self.assertEqual(config.autonomy(doc, self.project), "supervised")
         self.assertIn(str(self.project.resolve()), config.known_projects())  # revoking keeps the resume registration
 

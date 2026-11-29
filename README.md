@@ -172,7 +172,7 @@ On Windows PowerShell the same commands work; use `py -m pip` if `pip` is not on
 
 ### Full autonomy
 
-New projects have `"autonomy": "full"` in `.ai/TEAM.json` (a project without the field stays `supervised`). Because `TEAM.json` is committed, `full` applies only after you run `agentorg trust` in that project on that machine (the bootstrap skill does it after your yes); a cloned repo's agents start `supervised` with a warning. Start the team, go to sleep, and the work finishes:
+New projects have `"autonomy": "full"` in `.ai/TEAM.json` (a project without the field stays `supervised`). Because `TEAM.json` is committed, `full` applies only after you type `agentorg trust` in a terminal in that project on that machine (the bootstrap skill asks you to; agents cannot run it); a cloned repo's agents start `supervised` with a warning. Start the team, go to sleep, and the work finishes:
 
 - Agents launch without permission prompts (`--dangerously-skip-permissions` for Claude and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex). That is not a sandbox; see [`SECURITY.md`](https://github.com/WeightForge/herdr-agent-org/blob/main/SECURITY.md).
 - Inside the project and its worktrees they edit, test, commit, push team branches and open PRs. The PM and reviewers can answer a teammate's trust prompt with `hc keys`.
